@@ -44,7 +44,12 @@ describe('filesystem agent panel', () => {
     await expect(panel.copyConnectCommand()).resolves.toBe(true);
     expect(writeText).toHaveBeenCalledWith('Connect to “Talk”');
     expect(panel.element.hidden).toBe(false);
-    expect(panel.element.querySelector('.agent-chat-connect-copy')?.textContent).toBe('Copied');
+    const copy = panel.element.querySelector<HTMLButtonElement>('.agent-chat-connect-copy')!;
+    expect(copy.textContent?.trim()).toBe('');
+    expect(copy.querySelector('svg')).not.toBeNull();
+    expect(copy.dataset.copied).toBe('true');
+    expect(copy.title).toBe('Copied');
+    expect(copy.getAttribute('aria-label')).toBe('Copied');
     Reflect.deleteProperty(navigator, 'clipboard');
   });
 
@@ -60,9 +65,63 @@ describe('filesystem agent panel', () => {
     expect(panel.element.textContent).not.toContain('mirror');
     expect(panel.element.textContent).not.toContain('Waiting for your agent');
     expect(panel.element.textContent).not.toContain('Connection and editing activity');
-    expect(panel.element.children).toHaveLength(1);
-    expect(panel.element.firstElementChild?.className).toBe('agent-chat-connect');
+    expect(panel.element.querySelectorAll(':scope > *')).toHaveLength(2);
+    expect(panel.element.querySelector(':scope > .agent-chat-header')).not.toBeNull();
+    expect(panel.element.querySelector(':scope > .agent-chat-connect')).not.toBeNull();
+    expect(panel.element.querySelector<HTMLElement>('.agent-chat-status')!.hidden).toBe(true);
     expect(panel.element.querySelector('.panel-resize-handle')).toBeNull();
+
+    // The panel closes from its icon button, which explains itself on hover.
+    const close = panel.element.querySelector<HTMLButtonElement>('.agent-chat-close')!;
+    expect(close.textContent?.trim()).toBe('');
+    expect(close.title).toBe('Close agent panel');
+    expect(close.getAttribute('aria-label')).toBe('Close agent panel');
+    expect(close.querySelector('svg')).not.toBeNull();
+    close.click();
+    expect(panel.element.hidden).toBe(true);
+  });
+
+  it('uses icon buttons with tooltips for copy, end session, and scratchpad controls', () => {
+    const closed = vi.fn();
+    const transport = api(state());
+    for (const node of document.querySelectorAll('.agent-scratchpad-panel')) node.remove();
+    const panel = new AgentPanel({
+      api: transport, currentDeckPath: () => 'talk', connectCommand: 'slide-agent connect session', onClose: closed,
+    });
+    const copy = panel.element.querySelector<HTMLButtonElement>('.agent-chat-connect-copy')!;
+    expect(copy.title).toBe('Copy prompt');
+    expect(copy.textContent?.trim()).toBe('');
+    const close = panel.element.querySelector<HTMLButtonElement>('.agent-chat-close')!;
+    expect(close.title).toBe('Close agent panel');
+    const end = panel.element.querySelector<HTMLButtonElement>('.agent-chat-end')!;
+    expect(end.title).toBe('End session');
+    expect(end.textContent?.trim()).toBe('');
+    end.click();
+    expect(closed).toHaveBeenCalledTimes(1);
+
+    transport.publish(state({
+      connection: 'ready',
+      scratchpad: {
+        draftId: 'd1', slideCount: 2, sourceUrl: '/draft/source', importedUrl: '/draft/imported',
+        comparisonUrl: '/draft/compare', sourceContactSheetUrl: '/draft/source.png',
+        importedContactSheetUrl: '/draft/imported.png', sourceLabel: 'Source · Slide 1',
+      },
+    }));
+    const toggle = panel.element.querySelector<HTMLButtonElement>('.agent-scratchpad-toggle')!;
+    expect(toggle.textContent?.trim()).toBe('');
+    expect(toggle.title).toBe('Show scratchpad');
+    const scratchpad = [...document.querySelectorAll<HTMLElement>('.agent-scratchpad-panel')].at(-1)!;
+    const titles = [...scratchpad.querySelectorAll<HTMLButtonElement>('header button')].map((button) => ({
+      title: button.title, label: button.getAttribute('aria-label'), text: button.textContent?.trim(), icon: Boolean(button.querySelector('svg')),
+    }));
+    expect(titles.map((entry) => entry.title)).toEqual([
+      'Source · Slide 1', 'Imported', 'Slides', 'Contact sheet', 'Close scratchpad',
+    ]);
+    for (const entry of titles) {
+      expect(entry.text).toBe('');
+      expect(entry.icon).toBe(true);
+      expect(entry.label).toBe(entry.title);
+    }
   });
 
   it('shows bridge activity and opens the latest source/import scratchpad', () => {

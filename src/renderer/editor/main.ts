@@ -27,8 +27,9 @@ import {
 } from '@shared/themes.js';
 import { AgentBridge, type HtmlSyncOutcome } from './agentBridge.js';
 import { AgentPanel } from './agentPanel.js';
-import { OpenCodeCard } from './openCodeCard.js';
-import { installOpenCode, setOpenCodeConnectRequest } from './openCodeSession.js';
+import { AgentLinkCard } from './agentLinkCard.js';
+import { installAgentLink, setAgentLinkConnectRequest } from './agentLinkSession.js';
+import { AGENT_ICON, iconButton } from './icons.js';
 import { createDeckWerkButton } from './aboutDialog.js';
 import { showSearchDialog } from './searchDialog.js';
 import { installUpdates } from './updateDialog.js';
@@ -317,22 +318,22 @@ const agentPanel = new AgentPanel({
   connectCommand: 'Open a presentation first',
   mode: 'local',
 });
-// Sending comments to an existing local OpenCode session. The field lives in
-// the agent panel; comments send through the main process, which holds the
-// connection. Clicking "Send to OpenCode" with no session connected opens the
-// panel and puts the caret in the field.
-installOpenCode({
-  status: () => window.api.getOpenCodeStatus(),
-  connect: (input) => window.api.connectOpenCode(input),
-  disconnect: () => window.api.disconnectOpenCode(),
-  send: (text) => window.api.sendOpenCodePrompt(text),
+// Sending comments to an existing local agent session (OpenCode or Pi). The
+// field lives in the agent panel; comments send through the main process,
+// which holds the connection. Clicking "Send to agent" with no session
+// connected opens the panel and puts the caret in the field.
+installAgentLink({
+  status: () => window.api.getAgentLinkStatus(),
+  connect: (input) => window.api.connectAgentLink(input),
+  disconnect: () => window.api.disconnectAgentLink(),
+  send: (text) => window.api.sendAgentPrompt(text),
 });
-const openCodeCard = new OpenCodeCard();
-agentPanel.element.append(openCodeCard.element);
-setOpenCodeConnectRequest(() => {
+const agentLinkCard = new AgentLinkCard();
+agentPanel.element.append(agentLinkCard.element);
+setAgentLinkConnectRequest(() => {
   void (async () => {
     if (agentPanel.element.hidden) await toggleAgentPanel();
-    openCodeCard.focus();
+    agentLinkCard.focus();
   })();
 });
 
@@ -685,7 +686,7 @@ function buildToolbar(): void {
   const secondaryActions = document.createElement('span');
   secondaryActions.className = 'toolbar-expanded-secondary-actions';
   secondaryActions.append(
-    barButton('Agent…', () => void toggleAgentPanel()),
+    iconButton(AGENT_ICON, 'Agent — send comments to an agent', () => void toggleAgentPanel(), 'bar-icon-button agent-toolbar-button'),
     collaborateButton,
   );
   const compactSecondary = createToolbarPicker('More', [
@@ -812,7 +813,7 @@ async function toggleAgentPanel(): Promise<void> {
     agentPanel.hide();
     return;
   }
-  setStatusMessage('Preparing the deck folder for an agent…');
+  setStatusMessage('Preparing the agent panel…');
   try {
     await cssEditor.flush();
     await save();
@@ -820,7 +821,7 @@ async function toggleAgentPanel(): Promise<void> {
     if (!dir) throw new Error('Open a presentation first');
     agentPanel.setConnectCommand(dir);
     agentPanel.show();
-    setStatusMessage('Deck folder ready for a filesystem agent.');
+    setStatusMessage('Agent panel ready.');
   } catch (err) {
     setStatusMessage(`Could not prepare the agent handoff: ${err instanceof Error ? err.message : err}`);
   }

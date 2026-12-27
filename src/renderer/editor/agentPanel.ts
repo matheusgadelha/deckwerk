@@ -1,4 +1,17 @@
 import type { AgentPanelState } from '@shared/ipc.js';
+import {
+  CHECK_ICON,
+  CLOSE_ICON,
+  CONTACT_SHEET_ICON,
+  COPY_ICON,
+  END_SESSION_ICON,
+  IMPORTED_ICON,
+  SCRATCHPAD_ICON,
+  SLIDES_ICON,
+  SOURCE_ICON,
+  iconButton,
+  setButtonIcon,
+} from './icons.js';
 import { makePanelResizable } from './panelResize.js';
 
 export interface AgentPanelApi {
@@ -73,15 +86,20 @@ export class AgentPanel {
     const titleWrap = document.createElement('div');
     const title = document.createElement('h2');
     title.id = 'agent-panel-title';
-    title.textContent = options.title ?? 'Your agent';
+    title.textContent = options.title ?? (options.mode === 'local' ? 'Agent' : 'Your agent');
     this.status = document.createElement('span');
     this.status.className = 'agent-chat-status';
     this.status.textContent = options.mode === 'local' ? 'Deck folder' : 'Waiting for your agent…';
+    // The local panel has no hosted bridge status to report; its cards carry
+    // the state that matters.
+    this.status.hidden = options.mode === 'local';
     titleWrap.append(title, this.status);
     const actions = document.createElement('div');
     actions.className = 'agent-chat-header-actions';
-    actions.append(smallButton('Hide', () => this.hide()));
-    if (options.onClose) actions.append(smallButton('End session', options.onClose));
+    actions.append(iconButton(CLOSE_ICON, 'Close agent panel', () => this.hide(), 'ui-icon-button agent-chat-close'));
+    if (options.onClose) {
+      actions.append(iconButton(END_SESSION_ICON, 'End session', options.onClose, 'ui-icon-button agent-chat-end'));
+    }
     header.append(titleWrap, actions);
 
     const connect = connectCard(
@@ -97,7 +115,10 @@ export class AgentPanel {
     this.scratchpadBar.hidden = true;
     this.scratchpadLabel = document.createElement('span');
     this.scratchpadLabel.textContent = 'Scratchpad';
-    this.scratchpadBar.append(this.scratchpadLabel, smallButton('Show scratchpad', () => this.showScratchpad()));
+    this.scratchpadBar.append(
+      this.scratchpadLabel,
+      iconButton(SCRATCHPAD_ICON, 'Show scratchpad', () => this.showScratchpad(), 'ui-icon-button agent-scratchpad-toggle'),
+    );
 
     this.messages = document.createElement('div');
     this.messages.className = 'agent-chat-messages';
@@ -110,7 +131,7 @@ export class AgentPanel {
     this.error = document.createElement('div');
     this.error.className = 'agent-chat-error';
     this.error.hidden = true;
-    if (options.mode === 'local') panel.append(this.connect);
+    if (options.mode === 'local') panel.append(header, this.connect);
     else panel.append(header, this.connect, this.scratchpadBar, this.messages, this.error);
 
     this.scratchpadPanel = document.createElement('aside');
@@ -120,12 +141,20 @@ export class AgentPanel {
     const scratchTitle = document.createElement('strong');
     scratchTitle.textContent = 'Agent scratchpad';
     const scratchActions = document.createElement('div');
-    this.source = smallButton('Source', () => this.showScratchpad('source'));
-    this.imported = smallButton('Imported', () => this.showScratchpad('imported'));
-    this.slides = smallButton('Slides', () => this.showScratchpad(undefined, 'slides'));
-    this.contact = smallButton('Contact sheet', () => this.showScratchpad(undefined, 'contact'));
-    scratchActions.append(this.source, this.imported, this.slides, this.contact,
-      smallButton('Hide', () => { this.scratchpadPanel.hidden = true; this.emitScratchpadState(); }));
+    this.source = iconButton(SOURCE_ICON, 'Source', () => this.showScratchpad('source'));
+    this.imported = iconButton(IMPORTED_ICON, 'Imported', () => this.showScratchpad('imported'));
+    this.slides = iconButton(SLIDES_ICON, 'Slides', () => this.showScratchpad(undefined, 'slides'));
+    this.contact = iconButton(CONTACT_SHEET_ICON, 'Contact sheet', () => this.showScratchpad(undefined, 'contact'));
+    scratchActions.append(
+      this.source,
+      this.imported,
+      this.slides,
+      this.contact,
+      iconButton(CLOSE_ICON, 'Close scratchpad', () => {
+        this.scratchpadPanel.hidden = true;
+        this.emitScratchpadState();
+      }),
+    );
     scratchHeader.append(scratchTitle, scratchActions);
     this.scratchpadFrame = document.createElement('iframe');
     this.scratchpadFrame.title = 'Agent HTML scratchpad';
@@ -239,8 +268,8 @@ export class AgentPanel {
       this.scratchpadFrame.removeAttribute('src');
       return this.emitScratchpadState();
     }
-    this.source.textContent = scratchpad.sourceLabel ?? 'Source';
-    this.imported.textContent = scratchpad.importedLabel ?? 'Imported';
+    setButtonIcon(this.source, SOURCE_ICON, scratchpad.sourceLabel ?? 'Source');
+    setButtonIcon(this.imported, IMPORTED_ICON, scratchpad.importedLabel ?? 'Imported');
     const firstState = !this.sawFirstState;
     this.sawFirstState = true;
     if (scratchpad.draftId !== this.lastScratchpadId) {
@@ -299,36 +328,32 @@ function connectCard(
   code.textContent = command;
   if (mode === 'local') code.title = command;
   else card.classList.add('agent-chat-connect-prompt');
-  const copy = smallButton(copyLabel(mode), () => void copyWithFeedback(copy, currentCommand(), mode));
-  copy.classList.add('agent-chat-connect-copy');
+  const copy = iconButton(COPY_ICON, copyTooltip(mode), () => {}, 'ui-icon-button agent-chat-connect-copy');
+  copy.addEventListener('click', () => void copyWithFeedback(copy, currentCommand(), mode));
   row.append(code, copy);
   card.append(lead, row);
   return { card, code, copy };
 }
 
-function copyLabel(mode: 'local' | 'hosted'): string {
-  return mode === 'local' ? 'Copy' : 'Copy prompt';
+function copyTooltip(mode: 'local' | 'hosted'): string {
+  return mode === 'local' ? 'Copy deck folder path' : 'Copy prompt';
 }
 
 async function copyWithFeedback(button: HTMLButtonElement, text: string, mode: 'local' | 'hosted'): Promise<boolean> {
   try {
     await copyToClipboard(text);
-    button.textContent = 'Copied';
-    setTimeout(() => { button.textContent = copyLabel(mode); }, 1500);
+    setButtonIcon(button, CHECK_ICON, 'Copied');
+    button.dataset.copied = 'true';
+    setTimeout(() => {
+      if (!button.isConnected) return;
+      delete button.dataset.copied;
+      setButtonIcon(button, COPY_ICON, copyTooltip(mode));
+    }, 1500);
     return true;
   } catch {
-    button.textContent = 'Select and copy';
+    setButtonIcon(button, COPY_ICON, 'Copy failed — select the text to copy');
     return false;
   }
-}
-
-function smallButton(label: string, action: () => void): HTMLButtonElement {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'ui-button ui-button-quiet';
-  button.textContent = label;
-  button.addEventListener('click', action);
-  return button;
 }
 
 async function copyToClipboard(text: string): Promise<void> {

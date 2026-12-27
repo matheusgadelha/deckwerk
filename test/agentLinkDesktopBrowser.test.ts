@@ -6,7 +6,7 @@ import { launchDesktopEditor, type DesktopEditor } from './support/desktopEditor
 
 /**
  * The full desktop path: right-click a caption, write "make this bigger",
- * click Send to OpenCode, paste an existing session link into the agent panel
+ * click Send to agent, paste an existing session link into the agent panel
  * that opens, and see the comment arrive as a prompt on that session's server
  * — then as an ordinary DeckWerk comment on the deck. The OpenCode server is a
  * stand-in bound on loopback that speaks the same two routes as the real one.
@@ -63,13 +63,27 @@ afterEach(async () => {
   while (stops.length) await stops.pop()!();
 });
 
-describe.skipIf(!electronBinary)('Send to OpenCode from the desktop editor', () => {
+describe.skipIf(!electronBinary)('Send to agent from the desktop editor', () => {
   it('opens the agent panel for the session link, then posts the named caption comment to that session', async () => {
     const server = await fakeOpenCode();
     stops.push(() => server.close());
     editor = await launchDesktopEditor('caption', '<p>Figure 3: Phase response of the adjusted signal.</p>');
     const { cdp, deckDir } = editor;
     const caption = '#canvas .slide-layer [data-element-id="caption"]';
+
+    // The toolbar agent control is a robot icon with a tooltip, not a word.
+    const toolbarAgent = await cdp.evaluate<{ text: string; title: string | null; label: string | null; icon: boolean }>(`(() => {
+      const button = document.querySelector('button.agent-toolbar-button');
+      return {
+        text: button?.textContent?.trim() ?? 'missing',
+        title: button?.getAttribute('title') ?? null,
+        label: button?.getAttribute('aria-label') ?? null,
+        icon: Boolean(button?.querySelector('svg')),
+      };
+    })()`);
+    expect(toolbarAgent).toEqual({
+      text: '', title: 'Agent — send comments to an agent', label: 'Agent — send comments to an agent', icon: true,
+    });
 
     // Right-click the caption → Comment… puts the caret in a new comment on it.
     await cdp.rightClick(caption);
@@ -79,29 +93,54 @@ describe.skipIf(!electronBinary)('Send to OpenCode from the desktop editor', () 
     ), 'the comment composer did not open on the caption');
     await cdp.typeKeys('make this bigger');
 
-    // With no session connected yet, Send to OpenCode opens the agent panel and
-    // focuses the OpenCode field — without closing the comment or losing the draft.
-    expect(await cdp.evaluate<boolean>(`Boolean(document.querySelector('#comments-popover .comment-opencode'))`)).toBe(true);
-    await cdp.click('#comments-popover .comment-opencode');
+    // The comment button is an icon followed by its words.
+    const sendButton = await cdp.evaluate<{ text: string; title: string | null; icon: boolean }>(`(() => {
+      const button = document.querySelector('#comments-popover .comment-send-agent');
+      return {
+        text: button?.textContent?.trim() ?? 'missing',
+        title: button?.getAttribute('title') ?? null,
+        icon: Boolean(button?.querySelector('svg')),
+      };
+    })()`);
+    expect(sendButton).toEqual({
+      text: 'Send to agent', title: 'Post this comment and send it to the connected agent session', icon: true,
+    });
+
+    // With no session connected yet, Send to agent opens the agent panel and
+    // focuses the session field — without closing the comment or losing the draft.
+    await cdp.click('#comments-popover .comment-send-agent');
     await eventually(async () => cdp.evaluate<boolean>(
-      `document.activeElement?.classList.contains('opencode-input')
+      `document.activeElement?.classList.contains('agent-link-input')
        && !document.querySelector('#agent-chat-panel')?.hasAttribute('hidden')`,
-    ), 'the agent panel did not open with the OpenCode field focused');
+    ), 'the agent panel did not open with the agent session field focused');
     expect(await cdp.evaluate<string>(
       `document.querySelector('#comments-popover .cnew textarea')?.value ?? ''`,
     )).toBe('make this bigger');
     expect(server.prompts).toHaveLength(0);
 
+    // The panel's close button is an icon with a tooltip.
+    expect(await cdp.evaluate<{ text: string; title: string | null; label: string | null; icon: boolean }>(`(() => {
+      const button = document.querySelector('.agent-chat-close');
+      return {
+        text: button?.textContent?.trim() ?? 'missing',
+        title: button?.getAttribute('title') ?? null,
+        label: button?.getAttribute('aria-label') ?? null,
+        icon: Boolean(button?.querySelector('svg')),
+      };
+    })()`)).toEqual({
+      text: '', title: 'Close agent panel', label: 'Close agent panel', icon: true,
+    });
+
     // Paste the existing session link into the field and press Enter.
     await cdp.typeKeys(`${server.url}/session/ses_test123`);
     await cdp.key('Enter', 13);
     await eventually(async () => cdp.evaluate<boolean>(
-      `document.querySelector('.opencode-session-title')?.textContent === 'Slide 7 caption pass'
-       && document.querySelector('.opencode-session-detail')?.textContent === 'build · ses_test123'`,
+      `document.querySelector('.agent-link-session-title')?.textContent === 'Slide 7 caption pass'
+       && document.querySelector('.agent-link-session-detail')?.textContent === 'OpenCode · build · ses_test123'`,
     ), 'the agent panel did not show the connected session');
 
-    // Click Send to OpenCode in the still-open comment popover.
-    await cdp.click('#comments-popover .comment-opencode');
+    // Click Send to agent in the still-open comment popover.
+    await cdp.click('#comments-popover .comment-send-agent');
     await eventually(async () => server.prompts.length === 1, 'the prompt did not reach the OpenCode session');
     const prompt = server.prompts[0]!.text;
     expect(prompt).toContain('DeckWerk comment on slide 1 “Slide 1” in the deck “Mode focus durability”.');
@@ -112,7 +151,7 @@ describe.skipIf(!electronBinary)('Send to OpenCode from the desktop editor', () 
 
     // The comment is now an ordinary DeckWerk comment and survives a save.
     await eventually(async () => cdp.evaluate<boolean>(
-      `document.querySelector('#comments-popover .comments-note')?.textContent === 'Sent to OpenCode.'
+      `document.querySelector('#comments-popover .comments-note')?.textContent === 'Sent to agent.'
        && (document.querySelector('#comments-popover .cthread .comment-text')?.textContent === 'make this bigger')`,
     ), 'the sent comment did not appear in the thread');
     await eventually(async () => {
@@ -120,5 +159,11 @@ describe.skipIf(!electronBinary)('Send to OpenCode from the desktop editor', () 
       return (saved.slides[0]?.elements[0]?.comments ?? []).map((comment) => comment.text).join('|');
     }, 'the comment did not reach deck.json', (text) => text === 'make this bigger');
     expect(await cdp.evaluate<string>(`document.querySelector('#comments-popover .cnew textarea')?.value ?? ''`)).toBe('');
+
+    // Closing the panel from its icon hides it.
+    await cdp.click('.agent-chat-close');
+    await eventually(async () => cdp.evaluate<boolean>(
+      `document.querySelector('#agent-chat-panel')?.hasAttribute('hidden') === true`,
+    ), 'the close button did not close the agent panel');
   }, 120_000);
 });

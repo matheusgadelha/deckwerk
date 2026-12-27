@@ -124,7 +124,7 @@ import {
 import { moveFullscreenWindow } from './fullscreenMove.js';
 import { presentationScreens } from './displays.js';
 import { registerDeckAssetIpc } from './deckAssetsIpc.js';
-import { OpenCodeClient } from './openCodeClient.js';
+import { AgentLinkClient } from './agentLinkClient.js';
 import { registerUpdates } from './updates.js';
 
 /** Pick a loopback URL for the local bridge and a reachable URL for people. */
@@ -160,7 +160,7 @@ let collabOwner: DeckWindowState | null = null;
 let agentSessionReturn: Promise<void> | null = null;
 let quitting = false;
 const localAgents = new LocalAgentRegistry();
-const openCode = new OpenCodeClient();
+const agentLink = new AgentLinkClient();
 let desktopAgentParticipantId: string | null = null;
 
 localAgents.subscribe((state, participantId) => {
@@ -935,13 +935,13 @@ function registerHandlers(): void {
     const participantId = desktopAgentParticipantId ??= randomUUID();
     return localAgents.getState(s.dir, participantId);
   });
-  // Sending a DeckWerk comment to an existing local OpenCode session. The
-  // connection is app-wide and lives in memory only; nothing is written to the
-  // deck or to disk.
-  ipcMain.handle(IPC.openCodeStatus, () => openCode.status());
-  ipcMain.handle(IPC.openCodeConnect, (_event, input: unknown) => openCode.connect(typeof input === 'string' ? input : ''));
-  ipcMain.handle(IPC.openCodeDisconnect, () => openCode.disconnect());
-  ipcMain.handle(IPC.openCodeSend, (_event, text: unknown) => openCode.send(typeof text === 'string' ? text : ''));
+  // Sending a DeckWerk comment to an existing local agent session (OpenCode or
+  // Pi). The connection is app-wide and lives in memory only; nothing is
+  // written to the deck or to disk.
+  ipcMain.handle(IPC.agentLinkStatus, () => agentLink.status());
+  ipcMain.handle(IPC.agentLinkConnect, (_event, input: unknown) => agentLink.connect(typeof input === 'string' ? input : ''));
+  ipcMain.handle(IPC.agentLinkDisconnect, () => agentLink.disconnect());
+  ipcMain.handle(IPC.agentLinkSend, (_event, text: unknown) => agentLink.send(typeof text === 'string' ? text : ''));
 
   ipcMain.handle(IPC.tutorialOpen, async (event, operationId?: string, slideId?: string): Promise<DeckSession | null> => {
     reportOperation(event, operationId, 'Preparing the tutorial');

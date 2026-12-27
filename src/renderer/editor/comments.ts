@@ -9,14 +9,15 @@ import {
 } from '@shared/comments.js';
 import { makeId } from '@shared/geometry.js';
 import { describeElement } from './elementLabel.js';
-import { buildOpenCodeAnnotation } from './openCodeContext.js';
+import { buildAgentAnnotation } from './agentContext.js';
+import { SEND_ICON } from './icons.js';
 import {
+  agentLinkAvailable,
+  agentLinkStatus,
   errorText,
-  openCodeAvailable,
-  openCodeStatus,
-  requestOpenCodeConnect,
-  sendOpenCodeAnnotation,
-} from './openCodeSession.js';
+  requestAgentLinkConnect,
+  sendAgentAnnotation,
+} from './agentLinkSession.js';
 import type { EditorStore } from './store.js';
 
 /**
@@ -352,7 +353,7 @@ class CommentsPopover {
       'Comment',
       (text) => this.mutate(this.target(), 'Add comment', (comments) => threadEdits.start(comments, newComment(text))),
       false,
-      (text, clearDraft) => this.sendToOpenCode(this.target(), text, clearDraft),
+      (text, clearDraft) => this.sendToAgent(this.target(), text, clearDraft),
     );
     compose.classList.add('cnew');
 
@@ -434,34 +435,34 @@ class CommentsPopover {
       (text) => this.mutate(target, 'Reply to comment', (comments) =>
         threadEdits.reply(comments, thread.root.id, newComment(text))),
       true,
-      (text, clearDraft) => this.sendToOpenCode(target, text, clearDraft, entry),
+      (text, clearDraft) => this.sendToAgent(target, text, clearDraft, entry),
     ));
     return card;
   }
 
   /**
-   * Post a comment and send it to the connected OpenCode session. The comment
-   * waits for OpenCode to accept the prompt, so a failed send leaves the
-   * draft in the box to retry; on success the draft is cleared and the
+   * Post a comment and send it to the connected agent session. The comment
+   * waits for the agent bridge to accept the prompt, so a failed send leaves
+   * the draft in the box to retry; on success the draft is cleared and the
    * comment is written to the deck like any other.
    */
-  private async sendToOpenCode(
+  private async sendToAgent(
     target: CommentTarget,
     text: string,
     clearDraft: () => void,
     entry?: ThreadEntry,
   ): Promise<boolean> {
-    if (!openCodeAvailable()) return false;
-    if (!openCodeStatus().connected) {
-      this.showNote('Paste an OpenCode session link into the Agent panel and press Enter, then click Send to OpenCode again.');
-      requestOpenCodeConnect();
+    if (!agentLinkAvailable()) return false;
+    if (!agentLinkStatus().connected) {
+      this.showNote('Paste an agent session link or id into the Agent panel and press Enter, then click Send to agent again.');
+      requestAgentLinkConnect();
       return false;
     }
     const { deck, dir } = this.options.store.get();
     const comment = newComment(text);
     let annotation;
     try {
-      annotation = buildOpenCodeAnnotation({
+      annotation = buildAgentAnnotation({
         deck,
         deckDir: dir,
         slideId: target.slideId,
@@ -474,7 +475,7 @@ class CommentsPopover {
       return false;
     }
     try {
-      await sendOpenCodeAnnotation(annotation);
+      await sendAgentAnnotation(annotation);
     } catch (error) {
       this.showNote(errorText(error), 'error');
       return false;
@@ -485,7 +486,7 @@ class CommentsPopover {
     } else {
       this.mutate(target, 'Add comment', (comments) => threadEdits.start(comments, comment));
     }
-    this.showNote('Sent to OpenCode.');
+    this.showNote('Sent to agent.');
     return true;
   }
 
@@ -572,7 +573,7 @@ class CommentsPopover {
     label: string,
     submit: (text: string) => void,
     compact = false,
-    openCode?: (text: string, clearDraft: () => void) => Promise<boolean>,
+    sendAgent?: (text: string, clearDraft: () => void) => Promise<boolean>,
   ): HTMLElement {
     const row = document.createElement('div');
     row.className = `comment-compose${compact ? ' creply' : ''}`;
@@ -582,21 +583,23 @@ class CommentsPopover {
     box.rows = compact ? 1 : 2;
     const send = document.createElement('button');
     send.type = 'button';
+    send.className = 'comment-post';
     send.textContent = label;
     if (compact) send.hidden = true;
-    let openCodeButton: HTMLButtonElement | null = null;
-    if (openCode && openCodeAvailable()) {
-      openCodeButton = document.createElement('button');
-      openCodeButton.type = 'button';
-      openCodeButton.className = 'comment-opencode';
-      openCodeButton.textContent = compact ? 'OpenCode' : 'Send to OpenCode';
-      openCodeButton.title = 'Post this comment and send it to the connected OpenCode session';
-      if (compact) openCodeButton.hidden = true;
+    let sendAgentButton: HTMLButtonElement | null = null;
+    if (sendAgent && agentLinkAvailable()) {
+      sendAgentButton = document.createElement('button');
+      sendAgentButton.type = 'button';
+      sendAgentButton.className = 'comment-send-agent';
+      sendAgentButton.title = 'Post this comment and send it to the connected agent session';
+      sendAgentButton.setAttribute('aria-label', 'Send to agent');
+      sendAgentButton.innerHTML = `${SEND_ICON}<span>Send to agent</span>`;
+      if (compact) sendAgentButton.hidden = true;
     }
     const updateButtons = () => {
       const hasText = Boolean(box.value.trim());
       if (compact) send.hidden = !hasText;
-      if (openCodeButton && compact) openCodeButton.hidden = !hasText;
+      if (sendAgentButton && compact) sendAgentButton.hidden = !hasText;
     };
     const post = () => {
       const text = box.value.trim();
@@ -623,9 +626,9 @@ class CommentsPopover {
       event.stopPropagation();
     });
     send.addEventListener('click', post);
-    if (openCodeButton && openCode) {
-      const button = openCodeButton;
-      const sendToOpenCode = openCode;
+    if (sendAgentButton && sendAgent) {
+      const button = sendAgentButton;
+      const sendToAgent = sendAgent;
       button.addEventListener('click', () => {
         const text = box.value.trim();
         if (!text) {
@@ -647,7 +650,7 @@ class CommentsPopover {
           box.style.height = 'auto';
           updateButtons();
         };
-        void sendToOpenCode(text, clearDraft).then(
+        void sendToAgent(text, clearDraft).then(
           () => {
             if (button.isConnected) button.disabled = false;
           },
@@ -659,9 +662,9 @@ class CommentsPopover {
       });
     }
     row.append(box, send);
-    if (openCodeButton) {
-      row.classList.add('has-opencode');
-      row.append(openCodeButton);
+    if (sendAgentButton) {
+      row.classList.add('has-send-agent');
+      row.append(sendAgentButton);
     }
     return row;
   }

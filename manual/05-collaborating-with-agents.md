@@ -29,27 +29,36 @@ empty, DeckWerk writes an operation summary such as "Added 2 slides" or
 Agents can read, reply to, and resolve comments, which makes comments a useful
 way to leave precise requests on a slide or object.
 
-## Sending comments to an existing OpenCode session
+## Sending comments to an existing agent session
 
-If an OpenCode session is already running on this computer, DeckWerk can send
-a comment straight into it, with the slide, object and text spelled out so you
-do not have to describe them. Click **Agent…**, paste the session's link (or
-just its `ses_…` id, for an OpenCode server on the default port) into **Send
-comments to OpenCode** and press Enter.
+DeckWerk can send a comment straight into an OpenCode or Pi session already
+running on this computer, with the slide, object and text spelled out so you do
+not have to describe them. Click the robot **Agent** icon in the toolbar (its
+tooltip says "Agent — send comments to an agent"), paste the session's
+reference into **Send comments to an agent**, and press Enter (or click the
+link icon).
+
+- **OpenCode:** a session link, or its `ses_…` id for a server on the default
+  port.
+- **Pi:** a session id, session name, or session file (`/session` in Pi shows
+  the session file and id). DeckWerk installs its Pi bridge extension at
+  `~/.pi/agent/extensions/deckwerk-comments.ts` on the first Pi connection; in
+  an already-open Pi session run `/reload` once (or start Pi again) so it
+  loads and announces the session.
 
 Then right-click a slide object (or the slide itself) → **Comment…**, write
-what you want — "make this bigger" — and click **Send to OpenCode**. The
-comment is posted to the deck and also sent as a prompt in that session,
-naming the slide, the object's id, its text and the deck folder. The session's
-own agent and model are used; the connection is not stored in the deck, and
-disconnecting or quitting DeckWerk clears it. If no session is connected yet,
-the button opens the agent panel and puts the caret in the session field
+what you want — "make this bigger" — and click **Send to agent**. The comment
+is posted to the deck and also sent as a prompt in that session, naming the
+slide, the object's id, its text and the deck folder. The session's own agent
+and model are used; the connection is not stored in the deck, and disconnecting
+(the link-off icon) or quitting DeckWerk clears it. If no session is connected
+yet, the button opens the agent panel and puts the caret in the session field
 without losing the draft.
 
-The session's tools need to be able to reach the deck folder — the prompt
-names its absolute path and its `AGENTS.md` for the authoring workflow. This
-works for presentations open in the desktop app; a hosted browser collaboration
-session has no local deck folder for a local OpenCode session to edit.
+The session's tools need to be able to reach the deck folder — the prompt names
+its absolute path and its `AGENTS.md` for the authoring workflow. This works
+for presentations open in the desktop app; a hosted browser collaboration
+session has no local deck folder for a local OpenCode or Pi session to edit.
 
 ## Hosted presentations
 

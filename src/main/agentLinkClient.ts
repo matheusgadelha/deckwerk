@@ -1,13 +1,19 @@
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { parseOpenCodeTarget, type OpenCodeStatus } from '@shared/opencode.js';
+import { parseAgentTarget, type AgentLinkStatus, type OpenCodeTarget } from '@shared/agentLink.js';
+import {
+  connectPiSession,
+  sendPiPrompt,
+  type PiBridgeOptions,
+  type PiConnection,
+} from './piBridge.js';
 
 /** The local OpenCode background service listens here unless configured otherwise. */
 export const DEFAULT_OPENCODE_SERVER_URL = 'http://127.0.0.1:49374';
 const REQUEST_TIMEOUT_MS = 12_000;
 
-export interface OpenCodeClientOptions {
+export interface AgentLinkClientOptions extends PiBridgeOptions {
   /** Injected by tests; real code uses the process's fetch. */
   fetch?: typeof fetch;
   /** Folder holding OpenCode's `service.json`; defaults to `~/.config/opencode`. */
@@ -16,11 +22,14 @@ export interface OpenCodeClientOptions {
   timeoutMs?: number;
 }
 
-interface Connection {
+interface OpenCodeConnection {
+  provider: 'opencode';
   serverUrl: string;
   sessionID: string;
   password: string;
 }
+
+type Connection = OpenCodeConnection | PiConnection;
 
 interface SessionInfo {
   title?: unknown;
@@ -29,73 +38,56 @@ interface SessionInfo {
 }
 
 /**
- * Main-process side of the DeckWerk → OpenCode bridge.
+ * Main-process side of DeckWerk's comment → agent bridge.
  *
- * Only an existing local OpenCode session is targeted: DeckWerk never starts
- * OpenCode, never creates a session, and never stores the connection in a deck
- * file. `connect` checks the session exists, remembers where it is and how to
- * authenticate, and `send` posts one prompt. The password comes from the local
- * OpenCode service file and never leaves the main process.
+ * It targets an existing agent session on this computer — OpenCode over its
+ * local HTTP server, or Pi through the bridge extension and session inbox.
+ * DeckWerk never starts an agent, never creates a session, and never stores
+ * the connection in a deck file: `connect` resolves the target and remembers
+ * how to reach it; `send` hands it one prompt. The OpenCode password comes
+ * from the local service file and never leaves the main process.
  */
-export class OpenCodeClient {
+export class AgentLinkClient {
   private readonly fetchImpl: typeof fetch;
   private readonly configDir: string | undefined;
   private readonly defaultServerUrl: string;
   private readonly timeoutMs: number;
+  private readonly piOptions: PiBridgeOptions;
   private connection: Connection | null = null;
-  private state: OpenCodeStatus = { connected: false };
+  private state: AgentLinkStatus = { connected: false };
 
-  constructor(options: OpenCodeClientOptions = {}) {
+  constructor(options: AgentLinkClientOptions = {}) {
     this.fetchImpl = options.fetch ?? fetch;
     this.configDir = options.configDir;
     this.defaultServerUrl = (options.defaultServerUrl ?? DEFAULT_OPENCODE_SERVER_URL).replace(/\/+$/, '');
     this.timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+    this.piOptions = { root: options.root, extensionsDir: options.extensionsDir };
   }
 
-  status(): OpenCodeStatus {
+  status(): AgentLinkStatus {
     return { ...this.state };
   }
 
-  disconnect(): OpenCodeStatus {
+  disconnect(): AgentLinkStatus {
     this.connection = null;
     this.state = { connected: false };
     return this.status();
   }
 
-  async connect(input: string): Promise<OpenCodeStatus> {
-    const target = parseOpenCodeTarget(input);
-    const serverUrl = (target.serverUrl ?? this.defaultServerUrl).replace(/\/+$/, '');
-    const password = await this.password();
-    const response = await this.request(
-      `${serverUrl}/api/session/${encodeURIComponent(target.sessionID)}`,
-      { headers: { accept: 'application/json', authorization: basicAuth(password) } },
-      `Could not reach OpenCode at ${serverUrl}. Is OpenCode running?`,
-    );
-    if (!response.ok) {
-      throw new Error(await failureMessage(response, `session “${target.sessionID}”`, serverUrl));
-    }
-    const body: unknown = await response.json().catch(() => null);
-    let info: SessionInfo = {};
-    if (body && typeof body === 'object') {
-      const record = body as { data?: unknown };
-      info = (record.data && typeof record.data === 'object' ? record.data : record) as SessionInfo;
-    }
-    this.connection = { serverUrl, sessionID: target.sessionID, password };
-    this.state = {
-      connected: true,
-      sessionID: target.sessionID,
-      serverUrl,
-      title: typeof info.title === 'string' && info.title.trim() ? info.title.trim() : 'Untitled session',
-      agent: typeof info.agent === 'string' ? info.agent : null,
-      directory: typeof info.location?.directory === 'string' ? info.location.directory : null,
-    };
-    return this.status();
+  async connect(input: string): Promise<AgentLinkStatus> {
+    const target = parseAgentTarget(input);
+    if (target.provider === 'pi') return this.connectPi(target.query);
+    return this.connectOpenCode(target);
   }
 
   async send(text: string): Promise<void> {
     const connection = this.connection;
-    if (!connection) throw new Error('Connect an OpenCode session first (Agent… → OpenCode).');
-    if (typeof text !== 'string' || !text.trim()) throw new Error('There is nothing to send to OpenCode.');
+    if (!connection) throw new Error('Connect an agent session first (Agent… → Send comments to an agent).');
+    if (typeof text !== 'string' || !text.trim()) throw new Error('There is nothing to send to the agent.');
+    if (connection.provider === 'pi') {
+      sendPiPrompt(connection, text);
+      return;
+    }
     const { serverUrl, sessionID, password } = connection;
     const response = await this.request(
       `${serverUrl}/api/session/${encodeURIComponent(sessionID)}/prompt`,
@@ -120,6 +112,43 @@ export class OpenCodeClient {
       );
     }
     throw new Error(await failureMessage(response, `session “${sessionID}”`, serverUrl));
+  }
+
+  private async connectOpenCode(target: OpenCodeTarget): Promise<AgentLinkStatus> {
+    const serverUrl = (target.serverUrl ?? this.defaultServerUrl).replace(/\/+$/, '');
+    const password = await this.password();
+    const response = await this.request(
+      `${serverUrl}/api/session/${encodeURIComponent(target.sessionID)}`,
+      { headers: { accept: 'application/json', authorization: basicAuth(password) } },
+      `Could not reach OpenCode at ${serverUrl}. Is OpenCode running?`,
+    );
+    if (!response.ok) {
+      throw new Error(await failureMessage(response, `session “${target.sessionID}”`, serverUrl));
+    }
+    const body: unknown = await response.json().catch(() => null);
+    let info: SessionInfo = {};
+    if (body && typeof body === 'object') {
+      const record = body as { data?: unknown };
+      info = (record.data && typeof record.data === 'object' ? record.data : record) as SessionInfo;
+    }
+    this.connection = { provider: 'opencode', serverUrl, sessionID: target.sessionID, password };
+    this.state = {
+      connected: true,
+      provider: 'opencode',
+      sessionID: target.sessionID,
+      serverUrl,
+      title: typeof info.title === 'string' && info.title.trim() ? info.title.trim() : 'Untitled session',
+      agent: typeof info.agent === 'string' ? info.agent : null,
+      directory: typeof info.location?.directory === 'string' ? info.location.directory : null,
+    };
+    return this.status();
+  }
+
+  private connectPi(query: string): AgentLinkStatus {
+    const { status, connection } = connectPiSession(this.piOptions, query);
+    this.connection = connection;
+    this.state = status;
+    return this.status();
   }
 
   private async request(url: string, init: RequestInit, unreachable: string): Promise<Response> {

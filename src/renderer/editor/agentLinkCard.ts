@@ -1,34 +1,35 @@
-import type { OpenCodeStatus } from '@shared/opencode.js';
+import type { AgentLinkStatus } from '@shared/agentLink.js';
+import { LINK_ICON, UNLINK_ICON, iconButton } from './icons.js';
 import {
-  connectOpenCode,
-  disconnectOpenCode,
+  agentLinkStatus,
+  connectAgentLink,
+  disconnectAgentLink,
   errorText,
-  onOpenCodeStatus,
-  openCodeStatus,
-} from './openCodeSession.js';
+  onAgentLinkStatus,
+} from './agentLinkSession.js';
 
-export interface OpenCodeCardDeps {
-  status(): OpenCodeStatus;
-  connect(input: string): Promise<OpenCodeStatus>;
-  disconnect(): Promise<OpenCodeStatus>;
-  onStatus(listener: (status: OpenCodeStatus) => void): () => void;
+export interface AgentLinkCardDeps {
+  status(): AgentLinkStatus;
+  connect(input: string): Promise<AgentLinkStatus>;
+  disconnect(): Promise<AgentLinkStatus>;
+  onStatus(listener: (status: AgentLinkStatus) => void): () => void;
 }
 
-const liveDeps: OpenCodeCardDeps = {
-  status: openCodeStatus,
-  connect: connectOpenCode,
-  disconnect: disconnectOpenCode,
-  onStatus: onOpenCodeStatus,
+const liveDeps: AgentLinkCardDeps = {
+  status: agentLinkStatus,
+  connect: connectAgentLink,
+  disconnect: disconnectAgentLink,
+  onStatus: onAgentLinkStatus,
 };
 
 /**
- * The OpenCode section of the desktop agent panel: one field for an existing
- * session's link or ID, connection status, and a way to disconnect. It sits
- * beside the filesystem-agent card and does not replace it.
+ * The agent-session section of the desktop agent panel: one field for an
+ * existing OpenCode or Pi session, connection status, and an icon to
+ * disconnect. It sits beside the filesystem-agent card and does not replace it.
  */
-export class OpenCodeCard {
+export class AgentLinkCard {
   readonly element: HTMLElement;
-  private readonly deps: OpenCodeCardDeps;
+  private readonly deps: AgentLinkCardDeps;
   private readonly form: HTMLElement;
   private readonly input: HTMLInputElement;
   private readonly connectButton: HTMLButtonElement;
@@ -40,54 +41,58 @@ export class OpenCodeCard {
   private readonly unsubscribe: () => void;
   private busy = false;
 
-  constructor(deps: OpenCodeCardDeps = liveDeps) {
+  constructor(deps: AgentLinkCardDeps = liveDeps) {
     this.deps = deps;
     const card = document.createElement('section');
-    card.className = 'opencode-card';
-    card.setAttribute('aria-label', 'OpenCode session');
+    card.className = 'agent-link-card';
+    card.setAttribute('aria-label', 'Send comments to an agent session');
 
     const heading = document.createElement('strong');
-    heading.className = 'opencode-heading';
-    heading.textContent = 'Send comments to OpenCode';
+    heading.className = 'agent-link-heading';
+    heading.textContent = 'Send comments to an agent';
     const hint = document.createElement('p');
-    hint.className = 'opencode-hint';
-    hint.textContent = 'Paste an OpenCode session link or ID (ses_…). Comments you send from the deck go straight to that conversation.';
+    hint.className = 'agent-link-hint';
+    hint.textContent = 'Paste an OpenCode session link or ses_… id, or a Pi session id, name or file.';
 
     this.form = document.createElement('div');
-    this.form.className = 'opencode-form';
+    this.form.className = 'agent-link-form';
     this.input = document.createElement('input');
     this.input.type = 'text';
-    this.input.className = 'opencode-input';
-    this.input.placeholder = 'ses_… or http://127.0.0.1:49374/…';
+    this.input.className = 'agent-link-input';
+    this.input.placeholder = 'OpenCode link / ses_… · Pi session';
     this.input.spellcheck = false;
     this.input.autocomplete = 'off';
-    this.input.setAttribute('aria-label', 'OpenCode session link or ID');
-    this.connectButton = document.createElement('button');
-    this.connectButton.type = 'button';
-    this.connectButton.className = 'opencode-connect';
-    this.connectButton.textContent = 'Connect';
+    this.input.setAttribute('aria-label', 'OpenCode session link or id, or Pi session id, name or file');
+    this.connectButton = iconButton(
+      LINK_ICON,
+      'Connect to this agent session',
+      () => void this.connect(),
+      'ui-icon-button agent-link-connect',
+    );
     this.form.append(this.input, this.connectButton);
 
     this.status = document.createElement('div');
-    this.status.className = 'opencode-status';
+    this.status.className = 'agent-link-status';
     this.status.hidden = true;
     const dot = document.createElement('span');
-    dot.className = 'opencode-dot';
+    dot.className = 'agent-link-dot';
     const text = document.createElement('div');
-    text.className = 'opencode-status-text';
+    text.className = 'agent-link-status-text';
     this.summary = document.createElement('strong');
-    this.summary.className = 'opencode-session-title';
+    this.summary.className = 'agent-link-session-title';
     this.detail = document.createElement('span');
-    this.detail.className = 'opencode-session-detail';
+    this.detail.className = 'agent-link-session-detail';
     text.append(this.summary, this.detail);
-    this.disconnectButton = document.createElement('button');
-    this.disconnectButton.type = 'button';
-    this.disconnectButton.className = 'opencode-disconnect';
-    this.disconnectButton.textContent = 'Disconnect';
+    this.disconnectButton = iconButton(
+      UNLINK_ICON,
+      'Disconnect from this agent session',
+      () => void this.disconnect(),
+      'ui-icon-button agent-link-disconnect',
+    );
     this.status.append(dot, text, this.disconnectButton);
 
     this.error = document.createElement('div');
-    this.error.className = 'opencode-error';
+    this.error.className = 'agent-link-error';
     this.error.hidden = true;
 
     card.append(heading, hint, this.form, this.status, this.error);
@@ -122,7 +127,7 @@ export class OpenCodeCard {
     if (this.busy) return;
     const value = this.input.value.trim();
     if (!value) {
-      this.showError('Paste an OpenCode session link or ID first.');
+      this.showError('Paste an OpenCode session link or id, or a Pi session id or file first.');
       this.input.focus();
       return;
     }
@@ -163,7 +168,7 @@ export class OpenCodeCard {
     this.error.textContent = message ?? '';
   }
 
-  private render(status: OpenCodeStatus): void {
+  private render(status: AgentLinkStatus): void {
     this.form.hidden = status.connected;
     this.status.hidden = !status.connected;
     if (!status.connected) {
@@ -171,10 +176,17 @@ export class OpenCodeCard {
       return;
     }
     this.showError(null);
-    this.summary.textContent = status.title ?? 'OpenCode session';
-    const detail = [status.agent, status.sessionID].filter(Boolean).join(' · ');
+    this.summary.textContent = status.title ?? 'Agent session';
+    const provider = status.provider === 'pi' ? 'Pi' : 'OpenCode';
+    const detail = [provider, status.agent, status.sessionID].filter(Boolean).join(' · ');
     this.detail.textContent = detail;
-    const title = [status.title, detail, status.directory ? `Runs in ${status.directory}` : '', status.serverUrl]
+    const title = [
+      status.title,
+      detail,
+      status.directory ? `Runs in ${status.directory}` : '',
+      status.sessionFile ? `File: ${status.sessionFile}` : '',
+      status.serverUrl,
+    ]
       .filter(Boolean)
       .join('\n');
     this.status.title = title;

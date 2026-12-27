@@ -165,6 +165,26 @@ body.welcome-mode .toolbar-expanded-file-actions { display: inline-flex; }
 
 .bar-icon { flex: none; color: var(--muted); }
 
+/* Icon-only buttons: the drawing is the label, the tooltip is the words. */
+.ui-icon { flex: none; width: 14px; height: 14px; color: currentColor; }
+.ui-icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ui-icon-button:hover:not(:disabled) { background: var(--panel-2); color: var(--text); }
+.ui-icon-button.active { background: var(--selected); color: var(--text); }
+.agent-toolbar-button { padding: 4px 6px; }
+.agent-toolbar-button .ui-icon { color: var(--muted); }
+.agent-toolbar-button:hover:not(:disabled) .ui-icon { color: var(--text); }
+
 button {
   padding: 5px 11px;
   border: 1px solid var(--line);
@@ -3516,30 +3536,31 @@ button.morph-object-hit.selected-source:hover:not(:disabled) {
 
 .agent-chat-panel-local .agent-chat-connect {
   border-bottom: 0;
+  padding-bottom: 10px;
 }
 
 .agent-chat-panel-local .agent-chat-connect-row {
   margin-bottom: 0;
 }
 
-/* OpenCode session card in the agent panel (opencode.ts / openCodeCard.ts). */
-.opencode-card {
+/* Agent session card in the agent panel (agentLinkCard.ts). */
+.agent-link-card {
   flex: none;
   padding: 10px 12px 12px;
   border-top: 1px solid var(--line);
   color: var(--text);
   font-size: 12px;
 }
-.opencode-heading { display: block; font-weight: 600; }
-.opencode-hint {
+.agent-link-heading { display: block; font-weight: 600; }
+.agent-link-hint {
   margin: 3px 0 8px;
   color: var(--muted);
   font-size: 11px;
   line-height: 1.4;
 }
-.opencode-form { display: flex; gap: 6px; }
-.opencode-form[hidden], .opencode-status[hidden], .opencode-error[hidden] { display: none; }
-.opencode-input {
+.agent-link-form { display: flex; align-items: center; gap: 6px; }
+.agent-link-form[hidden], .agent-link-status[hidden], .agent-link-error[hidden] { display: none; }
+.agent-link-input {
   flex: 1;
   min-width: 0;
   padding: 6px 8px;
@@ -3549,47 +3570,37 @@ button.morph-object-hit.selected-source:hover:not(:disabled) {
   color: var(--text);
   font: inherit;
 }
-.opencode-input:focus { outline: none; border-color: var(--accent); }
-.opencode-form button, .opencode-disconnect {
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel-2, var(--panel));
-  color: var(--text);
-  font: inherit;
-  padding: 5px 9px;
-  cursor: pointer;
-}
-.opencode-form button.opencode-connect {
+.agent-link-input:focus { outline: none; border-color: var(--accent); }
+.agent-link-connect {
   border-color: transparent;
   background: var(--accent);
   color: var(--on-accent, #fff);
-  font-weight: 600;
 }
-.opencode-card button:disabled { opacity: 0.55; cursor: default; }
-.opencode-status {
+.agent-link-connect:hover:not(:disabled) { background: var(--accent); color: var(--on-accent, #fff); filter: brightness(1.07); }
+.agent-link-card button:disabled { opacity: 0.55; cursor: default; }
+.agent-link-status {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.opencode-dot {
+.agent-link-dot {
   flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--green);
 }
-.opencode-status-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.opencode-session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.opencode-session-detail {
+.agent-link-status-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.agent-link-session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.agent-link-session-detail {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
   font-size: 10.5px;
 }
-.opencode-error {
+.agent-link-error {
   margin-top: 8px;
   color: var(--danger);
   font-size: 11px;
@@ -3612,6 +3623,7 @@ button.morph-object-hit.selected-source:hover:not(:disabled) {
   line-height: 1.2;
 }
 
+.agent-chat-status[hidden] { display: none; }
 .agent-chat-status {
   display: block;
   overflow: hidden;
@@ -3645,13 +3657,7 @@ button.morph-object-hit.selected-source:hover:not(:disabled) {
   gap: 6px;
 }
 
-.agent-chat-header-actions button {
-  padding: 4px 7px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-}
+.agent-chat-header-actions .ui-icon-button { padding: 4px; }
 
 .agent-chat-conversation-select {
   width: 148px;
@@ -3730,12 +3736,7 @@ button.morph-object-hit.selected-source:hover:not(:disabled) {
 
 .agent-chat-scratchpad-bar[hidden] { display: none; }
 
-.agent-chat-scratchpad-bar button {
-  padding: 4px 7px;
-  border-color: var(--line);
-  background: transparent;
-  font-size: 11px;
-}
+.agent-chat-scratchpad-bar .ui-icon-button { padding: 4px; }
 
 .agent-scratchpad-panel {
   position: fixed;
@@ -3783,13 +3784,7 @@ button.morph-object-hit.selected-source:hover:not(:disabled) {
   gap: 6px;
 }
 
-.agent-scratchpad-panel header button {
-  padding: 4px 7px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-}
+.agent-scratchpad-panel header .ui-icon-button { padding: 4px; }
 
 .agent-scratchpad-panel header button.active {
   background: var(--selected);
@@ -4920,17 +4915,29 @@ button.cthread-where:disabled { cursor: default; opacity: 1; }
   cursor: pointer;
 }
 .comment-compose button[hidden] { display: none; }
-/* With a second action (Send to OpenCode) the text box gets a row of its own
+/* With a second action (Send to agent) the text box gets a row of its own
    and the buttons sit right-aligned underneath. */
-.comment-compose.has-opencode { flex-wrap: wrap; justify-content: flex-end; }
-.comment-compose.has-opencode textarea { flex: 1 1 100%; }
-.comment-compose button.comment-opencode {
+.comment-compose.has-send-agent { flex-wrap: wrap; justify-content: flex-end; }
+.comment-compose.has-send-agent textarea { flex: 1 1 100%; }
+.comment-compose button.comment-post {
   background: transparent;
   border: 1px solid var(--line);
-  color: var(--accent-text, var(--accent));
+  color: var(--text);
+  font-weight: 500;
 }
-.comment-compose button.comment-opencode:not(:disabled):hover { border-color: var(--accent); background: var(--accent-soft, rgb(99 210 255 / 12%)); }
-.comment-compose button.comment-opencode:disabled { opacity: 0.55; cursor: default; }
+.comment-compose button.comment-post:hover:not(:disabled) { border-color: var(--accent); background: transparent; }
+.comment-compose button.comment-send-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+  font-weight: 600;
+}
+.comment-compose button.comment-send-agent:hover:not(:disabled) { background: var(--accent); filter: brightness(1.06); }
+.comment-compose button.comment-send-agent:disabled { opacity: 0.55; cursor: default; }
+.comment-compose button.comment-send-agent .ui-icon { width: 13px; height: 13px; color: currentColor; }
 
 .comments-note {
   flex: none;

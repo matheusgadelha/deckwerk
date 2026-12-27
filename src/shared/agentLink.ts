@@ -1,15 +1,23 @@
 /**
- * A small bridge from a DeckWerk comment to an existing local OpenCode session.
+ * A small bridge from a DeckWerk comment to an existing agent session running
+ * on this computer — an OpenCode session or a Pi session.
  *
- * The person pastes an OpenCode session link (or just its `ses_…` id) into the
- * agent panel; every comment they send from the deck becomes a prompt in that
- * session, with enough context to name the exact slide and object without the
- * person describing it. Nothing is stored in the deck: the connection lives in
- * the main process for as long as the app runs, and the comment itself is an
- * ordinary DeckWerk comment.
+ * The person pastes an OpenCode session link (or just its `ses_…` id), or a
+ * Pi session id/file into the agent panel; every comment they send from the
+ * deck becomes a prompt in that session, with enough context to name the exact
+ * slide and object without the person describing it. Nothing is stored in the
+ * deck: the connection lives in the main process for as long as the app runs,
+ * and the comment itself is an ordinary DeckWerk comment.
  */
 
-/** What the person typed into the OpenCode field, resolved. */
+export type AgentProvider = 'opencode' | 'pi';
+
+/** Which agent family a pasted session reference names. */
+export type ParsedAgentTarget =
+  | { provider: 'opencode'; sessionID: string; serverUrl?: string }
+  | { provider: 'pi'; query: string };
+
+/** An OpenCode session resolved from a link or bare session id. */
 export interface OpenCodeTarget {
   sessionID: string;
   /** Origin of the OpenCode server when the pasted link names one. */
@@ -17,10 +25,15 @@ export interface OpenCodeTarget {
 }
 
 /** Connection state shown in the agent panel and checked before sending. */
-export interface OpenCodeStatus {
+export interface AgentLinkStatus {
   connected: boolean;
+  provider?: AgentProvider;
+  /** OpenCode session id, or Pi session id. */
   sessionID?: string;
+  /** OpenCode server origin, for an OpenCode connection. */
   serverUrl?: string;
+  /** Pi session JSONL file, for a Pi connection. */
+  sessionFile?: string;
   title?: string;
   agent?: string | null;
   /** Where the session's own tools run — the deck folder, when they agree. */
@@ -28,7 +41,7 @@ export interface OpenCodeStatus {
 }
 
 /** One object a comment hangs on, boiled down to what names it unambiguously. */
-export interface OpenCodeAnnotationElement {
+export interface AgentAnnotationElement {
   id: string;
   type: string;
   /** The panel's label for the object, e.g. a text box's first line. */
@@ -39,19 +52,19 @@ export interface OpenCodeAnnotationElement {
   style?: Record<string, string>;
 }
 
-export interface OpenCodeAnnotationMessage {
+export interface AgentAnnotationMessage {
   author: string;
   text: string;
 }
 
 /** Everything a comment says about where it lives, ready to become a prompt. */
-export interface OpenCodeAnnotation {
+export interface AgentAnnotation {
   deck: { title: string; dir: string | null };
   slide: { id: string; number: string; name: string };
-  element?: OpenCodeAnnotationElement;
+  element?: AgentAnnotationElement;
   /** Earlier comments in the thread, oldest first; the new one is `comment`. */
-  thread: OpenCodeAnnotationMessage[];
-  comment: OpenCodeAnnotationMessage;
+  thread: AgentAnnotationMessage[];
+  comment: AgentAnnotationMessage;
 }
 
 const SESSION_ID = /ses_[A-Za-z0-9]+/;
@@ -95,6 +108,29 @@ export function parseOpenCodeTarget(input: string): OpenCodeTarget {
   return { sessionID: match[0], ...(serverUrl ? { serverUrl } : {}) };
 }
 
+/**
+ * Decide whether a pasted reference targets OpenCode or Pi.
+ *
+ * OpenCode references are a `ses_…` id or an http(s) link. Pi references are a
+ * session file (`.jsonl`), a session id (or prefix) or a session name; prefix
+ * one with `pi:` to force Pi. Everything that is neither an OpenCode URL nor
+ * carries a `ses_…` id is tried as a Pi session.
+ */
+export function parseAgentTarget(input: string): ParsedAgentTarget {
+  const raw = typeof input === 'string' ? input.trim() : '';
+  if (!raw) throw new Error('Paste an OpenCode session link or ses_… id, or a Pi session id or file.');
+  const forcedPi = /^pi\s*:\s*(.*)$/i.exec(raw);
+  if (forcedPi) {
+    const query = forcedPi[1]!.trim();
+    if (!query) throw new Error('Name a Pi session id or session file after “pi:”.');
+    return { provider: 'pi', query };
+  }
+  if (/^https?:\/\//i.test(raw) || SESSION_ID.test(raw)) {
+    return { provider: 'opencode', ...parseOpenCodeTarget(raw) };
+  }
+  return { provider: 'pi', query: raw };
+}
+
 function oneLine(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
@@ -111,11 +147,11 @@ function styleText(style: Record<string, string>): string {
 }
 
 /**
- * Turn a comment into the prompt an OpenCode agent receives. The person's own
- * words are the request; the lines above them are the reference they would
+ * Turn a comment into the prompt an agent receives. The person's own words
+ * are the request; the lines above them are the reference they would
  * otherwise have had to type out (slide, object, text, deck folder).
  */
-export function formatOpenCodePrompt(annotation: OpenCodeAnnotation): string {
+export function formatAgentPrompt(annotation: AgentAnnotation): string {
   const lines: string[] = [];
   const slideName = oneLine(annotation.slide.name);
   const deckTitle = oneLine(annotation.deck.title) || 'Untitled deck';

@@ -1,20 +1,20 @@
 import type { Comment, Deck, SlideElement } from '@shared/deck.js';
 import { htmlToText, slideTitle } from '@shared/deckDigest.js';
 import { slideNumberLabel } from '@shared/slideNumbering.js';
-import type { OpenCodeAnnotation, OpenCodeAnnotationElement } from '@shared/opencode.js';
+import type { AgentAnnotation, AgentAnnotationElement } from '@shared/agentLink.js';
 import { describeElement } from './elementLabel.js';
 
 const MAX_ELEMENT_TEXT = 1200;
 
 /**
- * Everything needed to turn one comment into an OpenCode prompt: the deck and
+ * Everything needed to turn one comment into an agent prompt: the deck and
  * folder, the slide as the rail numbers it, the object the comment hangs on,
  * the earlier messages in its thread, and the new comment itself.
  *
  * Read from the live editor store, so the prompt names what is on screen now
  * even when deck.json has not been saved yet.
  */
-export interface OpenCodeAnnotationSource {
+export interface AgentAnnotationSource {
   deck: Deck;
   deckDir: string | null;
   slideId: string;
@@ -25,7 +25,7 @@ export interface OpenCodeAnnotationSource {
   comment: Comment;
 }
 
-export function buildOpenCodeAnnotation(source: OpenCodeAnnotationSource): OpenCodeAnnotation {
+export function buildAgentAnnotation(source: AgentAnnotationSource): AgentAnnotation {
   const { deck, deckDir, slideId, elementId, comment } = source;
   const slideIndex = deck.slides.findIndex((slide) => slide.id === slideId);
   const slide = slideIndex >= 0 ? deck.slides[slideIndex] : undefined;
@@ -39,13 +39,13 @@ export function buildOpenCodeAnnotation(source: OpenCodeAnnotationSource): OpenC
       number: slideNumberLabel(deck.slides, slideIndex),
       name: slide.name || slideTitle(slide) || '',
     },
-    ...(element ? { element: describeOpenCodeElement(element) } : {}),
+    ...(element ? { element: describeAgentElement(element) } : {}),
     thread: (source.thread ?? []).map((message) => ({ author: message.author, text: message.text })),
     comment: { author: comment.author, text: comment.text },
   };
 }
 
-function describeOpenCodeElement(element: SlideElement): OpenCodeAnnotationElement {
+function describeAgentElement(element: SlideElement): AgentAnnotationElement {
   const text = elementText(element);
   const classes = element.class.filter(Boolean);
   const style = Object.fromEntries(Object.entries(element.style ?? {}).filter(([, value]) => typeof value === 'string' && value));
