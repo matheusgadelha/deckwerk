@@ -124,6 +124,18 @@ describe('filesystem agent panel', () => {
     }
   });
 
+  it('tells its toggle when the panel opens and closes', () => {
+    const changes: boolean[] = [];
+    const panel = new AgentPanel({
+      currentDeckPath: () => '/talk', connectCommand: '/talk', mode: 'local', onOpenChange: (open) => changes.push(open),
+    });
+    panel.show();
+    panel.show();
+    panel.hide();
+    panel.hide();
+    expect(changes).toEqual([true, false]);
+  });
+
   it('shows bridge activity and opens the latest source/import scratchpad', () => {
     const transport = api(state());
     const panel = new AgentPanel({

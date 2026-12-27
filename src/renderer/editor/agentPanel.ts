@@ -33,6 +33,8 @@ export interface AgentPanelOptions {
   onClose?: () => void;
   title?: string;
   onScratchpadState?: (state: { available: boolean; visible: boolean }) => void;
+  /** Fired when the panel goes from hidden to shown or back, for the toggle that owns it. */
+  onOpenChange?: (open: boolean) => void;
 }
 
 /** Onboarding and observability for a user-owned filesystem agent. */
@@ -200,17 +202,21 @@ export class AgentPanel {
     return copyWithFeedback(this.connectCopy, this.connectCommand, this.options.mode ?? 'hosted');
   }
   show(): void {
+    const wasHidden = this.element.hidden;
     this.element.hidden = false;
     this.scratchpadPanel.classList.remove('agent-chat-closed');
     if (this.options.api) {
       void this.options.api.getState().then((state) => this.applyState(state)).catch((error) => this.showError(error));
     }
+    if (wasHidden) this.options.onOpenChange?.(true);
   }
   hide(): void {
+    const wasVisible = !this.element.hidden;
     this.element.hidden = true;
     this.scratchpadPanel.hidden = true;
     this.scratchpadPanel.classList.add('agent-chat-closed');
     this.emitScratchpadState();
+    if (wasVisible) this.options.onOpenChange?.(false);
   }
   toggleScratchpad(): void {
     if (!this.state?.scratchpad) return;

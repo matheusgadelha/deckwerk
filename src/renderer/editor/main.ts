@@ -313,10 +313,14 @@ const welcome = new WelcomeScreen(el('canvas'), {
   importPowerPoint: importPowerPointPresentation,
   openTutorial: () => openTutorial(),
 });
+let agentToolbarButton: HTMLButtonElement | null = null;
 const agentPanel = new AgentPanel({
   currentDeckPath: () => store.get().dir,
   connectCommand: 'Open a presentation first',
   mode: 'local',
+  onOpenChange: (open) => {
+    agentToolbarButton?.setAttribute('aria-expanded', String(open));
+  },
 });
 // Sending comments to an existing local agent session (OpenCode or Pi). The
 // field lives in the agent panel; comments send through the main process,
@@ -685,10 +689,15 @@ function buildToolbar(): void {
   collaborateButton.id = 'collaborate-trigger';
   const secondaryActions = document.createElement('span');
   secondaryActions.className = 'toolbar-expanded-secondary-actions';
-  secondaryActions.append(
-    iconButton(AGENT_ICON, 'Agent — send comments to an agent', () => void toggleAgentPanel(), 'bar-icon-button agent-toolbar-button'),
-    collaborateButton,
+  agentToolbarButton = iconButton(
+    AGENT_ICON,
+    'Agent — send comments to an agent',
+    () => void toggleAgentPanel(),
+    'bar-icon-button agent-toolbar-button',
   );
+  agentToolbarButton.setAttribute('aria-expanded', String(!agentPanel.element.hidden));
+  agentToolbarButton.setAttribute('aria-controls', 'agent-chat-panel');
+  secondaryActions.append(agentToolbarButton, collaborateButton);
   const compactSecondary = createToolbarPicker('More', [
     { label: 'Agent…', action: () => void toggleAgentPanel() },
     { label: 'Collaboration…', action: () => void startSharing() },

@@ -85,6 +85,24 @@ describe.skipIf(!electronBinary)('Send to agent from the desktop editor', () => 
       text: '', title: 'Agent — send comments to an agent', label: 'Agent — send comments to an agent', icon: true,
     });
 
+    // Opening the panel highlights its button and gives the panel the same border colour.
+    await cdp.click('button.agent-toolbar-button');
+    await eventually(async () => cdp.evaluate<boolean>(
+      `!document.querySelector('#agent-chat-panel')?.hasAttribute('hidden')
+       && document.querySelector('button.agent-toolbar-button')?.getAttribute('aria-expanded') === 'true'`,
+    ), 'the toolbar agent button did not open the panel');
+    const highlight = await cdp.evaluate<{ panel: string; button: string }>(`(() => ({
+      panel: getComputedStyle(document.querySelector('#agent-chat-panel')).borderTopColor,
+      button: getComputedStyle(document.querySelector('button.agent-toolbar-button')).borderTopColor,
+    }))()`);
+    expect(highlight.panel).toBe(highlight.button);
+    expect(highlight.panel).not.toBe('rgba(0, 0, 0, 0)');
+    await cdp.click('.agent-chat-close');
+    await eventually(async () => cdp.evaluate<boolean>(
+      `document.querySelector('#agent-chat-panel')?.hasAttribute('hidden') === true
+       && document.querySelector('button.agent-toolbar-button')?.getAttribute('aria-expanded') === 'false'`,
+    ), 'closing the panel did not clear the button highlight');
+
     // Right-click the caption → Comment… puts the caret in a new comment on it.
     await cdp.rightClick(caption);
     await cdp.clickByText('#ctx-menu button', 'Comment…');
