@@ -81,6 +81,11 @@ export const IPC = {
   /** Read-only status/activity/scratchpad for the user's filesystem agent. */
   agentPanelGetState: 'agentPanel:getState',
   agentPanelState: 'agentPanel:state',
+  /** An existing local OpenCode session that comments can be sent to. */
+  openCodeStatus: 'openCode:status',
+  openCodeConnect: 'openCode:connect',
+  openCodeDisconnect: 'openCode:disconnect',
+  openCodeSend: 'openCode:send',
   collabStart: 'collab:start',
   agentSessionStart: 'agentSession:start',
   agentSessionEnd: 'agentSession:end',

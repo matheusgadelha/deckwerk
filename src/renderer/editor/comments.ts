@@ -9,6 +9,14 @@ import {
 } from '@shared/comments.js';
 import { makeId } from '@shared/geometry.js';
 import { describeElement } from './elementLabel.js';
+import { buildOpenCodeAnnotation } from './openCodeContext.js';
+import {
+  errorText,
+  openCodeAvailable,
+  openCodeStatus,
+  requestOpenCodeConnect,
+  sendOpenCodeAnnotation,
+} from './openCodeSession.js';
 import type { EditorStore } from './store.js';
 
 /**
@@ -157,6 +165,8 @@ export function mountComments(options: OpenCommentsOptions & { host: HTMLElement
 
 class CommentsPopover {
   private readonly pop = document.createElement('div');
+  private readonly note = document.createElement('div');
+  private noteTimer: number | null = null;
   private readonly unsubscribe: () => void;
   private showResolved = false;
   private renderedComments: unknown = null;
@@ -174,6 +184,8 @@ class CommentsPopover {
   constructor(private readonly options: OpenCommentsOptions) {
     if (options.host) this.pop.className = 'comments-docked';
     else this.pop.id = 'comments-popover';
+    this.note.className = 'comments-note';
+    this.note.hidden = true;
     this.pop.addEventListener('pointerdown', (event) => event.stopPropagation());
     this.pop.addEventListener('contextmenu', (event) => event.stopPropagation());
     const threadId = options.threadId;
@@ -339,10 +351,12 @@ class CommentsPopover {
       element ? 'Comment on this object…' : 'Comment on this slide…',
       'Comment',
       (text) => this.mutate(this.target(), 'Add comment', (comments) => threadEdits.start(comments, newComment(text))),
+      false,
+      (text, clearDraft) => this.sendToOpenCode(this.target(), text, clearDraft),
     );
     compose.classList.add('cnew');
 
-    this.pop.replaceChildren(title, list, compose);
+    this.pop.replaceChildren(title, list, this.note, compose);
     list.scrollTop = scroll;
     for (const box of this.pop.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) {
       const draft = drafts.get(box.dataset.draft!);
@@ -420,8 +434,75 @@ class CommentsPopover {
       (text) => this.mutate(target, 'Reply to comment', (comments) =>
         threadEdits.reply(comments, thread.root.id, newComment(text))),
       true,
+      (text, clearDraft) => this.sendToOpenCode(target, text, clearDraft, entry),
     ));
     return card;
+  }
+
+  /**
+   * Post a comment and send it to the connected OpenCode session. The comment
+   * waits for OpenCode to accept the prompt, so a failed send leaves the
+   * draft in the box to retry; on success the draft is cleared and the
+   * comment is written to the deck like any other.
+   */
+  private async sendToOpenCode(
+    target: CommentTarget,
+    text: string,
+    clearDraft: () => void,
+    entry?: ThreadEntry,
+  ): Promise<boolean> {
+    if (!openCodeAvailable()) return false;
+    if (!openCodeStatus().connected) {
+      this.showNote('Paste an OpenCode session link into the Agent panel and press Enter, then click Send to OpenCode again.');
+      requestOpenCodeConnect();
+      return false;
+    }
+    const { deck, dir } = this.options.store.get();
+    const comment = newComment(text);
+    let annotation;
+    try {
+      annotation = buildOpenCodeAnnotation({
+        deck,
+        deckDir: dir,
+        slideId: target.slideId,
+        ...(target.elementId ? { elementId: target.elementId } : {}),
+        thread: entry ? [entry.thread.root, ...entry.thread.replies] : [],
+        comment,
+      });
+    } catch (error) {
+      this.showNote(errorText(error), 'error');
+      return false;
+    }
+    try {
+      await sendOpenCodeAnnotation(annotation);
+    } catch (error) {
+      this.showNote(errorText(error), 'error');
+      return false;
+    }
+    clearDraft();
+    if (entry) {
+      this.mutate(target, 'Reply to comment', (comments) => threadEdits.reply(comments, entry.thread.root.id, comment));
+    } else {
+      this.mutate(target, 'Add comment', (comments) => threadEdits.start(comments, comment));
+    }
+    this.showNote('Sent to OpenCode.');
+    return true;
+  }
+
+  private showNote(text: string, kind: 'info' | 'error' = 'info'): void {
+    if (this.noteTimer !== null) {
+      window.clearTimeout(this.noteTimer);
+      this.noteTimer = null;
+    }
+    this.note.textContent = text;
+    this.note.dataset.kind = kind;
+    this.note.hidden = false;
+    if (kind === 'info') {
+      this.noteTimer = window.setTimeout(() => {
+        this.noteTimer = null;
+        if (this.note.isConnected) this.note.hidden = true;
+      }, 5000);
+    }
   }
 
   private message(entry: ThreadEntry, message: Comment): HTMLElement {
@@ -491,6 +572,7 @@ class CommentsPopover {
     label: string,
     submit: (text: string) => void,
     compact = false,
+    openCode?: (text: string, clearDraft: () => void) => Promise<boolean>,
   ): HTMLElement {
     const row = document.createElement('div');
     row.className = `comment-compose${compact ? ' creply' : ''}`;
@@ -499,8 +581,23 @@ class CommentsPopover {
     box.placeholder = placeholder;
     box.rows = compact ? 1 : 2;
     const send = document.createElement('button');
+    send.type = 'button';
     send.textContent = label;
     if (compact) send.hidden = true;
+    let openCodeButton: HTMLButtonElement | null = null;
+    if (openCode && openCodeAvailable()) {
+      openCodeButton = document.createElement('button');
+      openCodeButton.type = 'button';
+      openCodeButton.className = 'comment-opencode';
+      openCodeButton.textContent = compact ? 'OpenCode' : 'Send to OpenCode';
+      openCodeButton.title = 'Post this comment and send it to the connected OpenCode session';
+      if (compact) openCodeButton.hidden = true;
+    }
+    const updateButtons = () => {
+      const hasText = Boolean(box.value.trim());
+      if (compact) send.hidden = !hasText;
+      if (openCodeButton && compact) openCodeButton.hidden = !hasText;
+    };
     const post = () => {
       const text = box.value.trim();
       if (!text) {
@@ -511,7 +608,7 @@ class CommentsPopover {
       submit(text);
     };
     box.addEventListener('input', () => {
-      if (compact) send.hidden = !box.value.trim();
+      updateButtons();
       box.style.height = 'auto';
       box.style.height = `${Math.min(160, box.scrollHeight)}px`;
     });
@@ -526,7 +623,46 @@ class CommentsPopover {
       event.stopPropagation();
     });
     send.addEventListener('click', post);
+    if (openCodeButton && openCode) {
+      const button = openCodeButton;
+      const sendToOpenCode = openCode;
+      button.addEventListener('click', () => {
+        const text = box.value.trim();
+        if (!text) {
+          box.focus();
+          return;
+        }
+        if (button.disabled) return;
+        button.disabled = true;
+        const clearDraft = () => {
+          // A store change may have re-rendered the popover while the prompt
+          // was in flight; clear the draft in any live copy of this box.
+          for (const area of this.pop.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) {
+            if (area.dataset.draft === draftKey) {
+              area.value = '';
+              area.style.height = 'auto';
+            }
+          }
+          box.value = '';
+          box.style.height = 'auto';
+          updateButtons();
+        };
+        void sendToOpenCode(text, clearDraft).then(
+          () => {
+            if (button.isConnected) button.disabled = false;
+          },
+          (error) => {
+            if (button.isConnected) button.disabled = false;
+            this.showNote(errorText(error), 'error');
+          },
+        );
+      });
+    }
     row.append(box, send);
+    if (openCodeButton) {
+      row.classList.add('has-opencode');
+      row.append(openCodeButton);
+    }
     return row;
   }
 

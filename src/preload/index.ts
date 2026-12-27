@@ -3,6 +3,7 @@ import type { Deck } from '@shared/deck.js';
 import type { DeckHistoryDocument } from '@shared/deckHistory.js';
 import type { ClipboardReadResult, ClipboardWriteRequest } from '@shared/clipboard.js';
 import type { ClipboardImageSource } from '@shared/clipboardImages.js';
+import type { OpenCodeStatus } from '@shared/opencode.js';
 import { IPC } from '@shared/ipc.js';
 import { DECK_ASSET_IPC, type DeckAssetListing, type DeckAssetTrashResult } from '@shared/mediaIndex.js';
 import {
@@ -202,6 +203,12 @@ const api = {
     ipcRenderer.send(IPC.agentResponse, response),
   getAgentPanelState: (): Promise<AgentPanelState> =>
     ipcRenderer.invoke(IPC.agentPanelGetState),
+  /** The OpenCode session comments can be sent to (main process holds the connection). */
+  getOpenCodeStatus: (): Promise<OpenCodeStatus> => ipcRenderer.invoke(IPC.openCodeStatus),
+  connectOpenCode: (input: string): Promise<OpenCodeStatus> =>
+    ipcRenderer.invoke(IPC.openCodeConnect, input),
+  disconnectOpenCode: (): Promise<OpenCodeStatus> => ipcRenderer.invoke(IPC.openCodeDisconnect),
+  sendOpenCodePrompt: (text: string): Promise<void> => ipcRenderer.invoke(IPC.openCodeSend, text),
 
   /** Deck servers (remoteDecks.ts): the list, the decks on one, opening one as a mirror. */
   remoteServers: (): Promise<RemoteServerEntry[]> => ipcRenderer.invoke(IPC.remoteServers),

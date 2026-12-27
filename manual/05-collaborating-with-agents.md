@@ -29,6 +29,28 @@ empty, DeckWerk writes an operation summary such as "Added 2 slides" or
 Agents can read, reply to, and resolve comments, which makes comments a useful
 way to leave precise requests on a slide or object.
 
+## Sending comments to an existing OpenCode session
+
+If an OpenCode session is already running on this computer, DeckWerk can send
+a comment straight into it, with the slide, object and text spelled out so you
+do not have to describe them. Click **Agent…**, paste the session's link (or
+just its `ses_…` id, for an OpenCode server on the default port) into **Send
+comments to OpenCode** and press Enter.
+
+Then right-click a slide object (or the slide itself) → **Comment…**, write
+what you want — "make this bigger" — and click **Send to OpenCode**. The
+comment is posted to the deck and also sent as a prompt in that session,
+naming the slide, the object's id, its text and the deck folder. The session's
+own agent and model are used; the connection is not stored in the deck, and
+disconnecting or quitting DeckWerk clears it. If no session is connected yet,
+the button opens the agent panel and puts the caret in the session field
+without losing the draft.
+
+The session's tools need to be able to reach the deck folder — the prompt
+names its absolute path and its `AGENTS.md` for the authoring workflow. This
+works for presentations open in the desktop app; a hosted browser collaboration
+session has no local deck folder for a local OpenCode session to edit.
+
 ## Hosted presentations
 
 A presentation open in browser collaboration is different: the real deck

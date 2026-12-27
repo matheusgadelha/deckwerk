@@ -27,6 +27,8 @@ import {
 } from '@shared/themes.js';
 import { AgentBridge, type HtmlSyncOutcome } from './agentBridge.js';
 import { AgentPanel } from './agentPanel.js';
+import { OpenCodeCard } from './openCodeCard.js';
+import { installOpenCode, setOpenCodeConnectRequest } from './openCodeSession.js';
 import { createDeckWerkButton } from './aboutDialog.js';
 import { showSearchDialog } from './searchDialog.js';
 import { installUpdates } from './updateDialog.js';
@@ -314,6 +316,24 @@ const agentPanel = new AgentPanel({
   currentDeckPath: () => store.get().dir,
   connectCommand: 'Open a presentation first',
   mode: 'local',
+});
+// Sending comments to an existing local OpenCode session. The field lives in
+// the agent panel; comments send through the main process, which holds the
+// connection. Clicking "Send to OpenCode" with no session connected opens the
+// panel and puts the caret in the field.
+installOpenCode({
+  status: () => window.api.getOpenCodeStatus(),
+  connect: (input) => window.api.connectOpenCode(input),
+  disconnect: () => window.api.disconnectOpenCode(),
+  send: (text) => window.api.sendOpenCodePrompt(text),
+});
+const openCodeCard = new OpenCodeCard();
+agentPanel.element.append(openCodeCard.element);
+setOpenCodeConnectRequest(() => {
+  void (async () => {
+    if (agentPanel.element.hidden) await toggleAgentPanel();
+    openCodeCard.focus();
+  })();
 });
 
 /**
